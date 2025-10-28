@@ -3,15 +3,20 @@ from dotenv import load_dotenv
 import asyncio
 import speech_recognition as sr
 import edge_tts
+import pygame
+import io
 
 load_dotenv()
 
 agent = Agent(
     'google-gla:gemini-2.5-flash-lite',
-    system_prompt="You are a helpful assistant. Detect the user's language from their message and reply strictly in that same language."
+    system_prompt="""You are a helpful assistant. Detect the user's language from their message and reply in that same language.
+    IMPORTANT: If the user speaks Hindi, reply ONLY in Devanagari script (नागरी लिपि में). Never use romanized Hindi (like 'namaste' or 'kaise ho').
+    Use proper Devanagari characters for Hindi responses. For all other languages, reply in their native script."""
 )
 
 recognizer = sr.Recognizer()
+pygame.mixer.init()
 
 def listen() -> str:
     with sr.Microphone() as source:
@@ -33,18 +38,33 @@ def listen() -> str:
 async def speak(text: str) -> None:
     print(f"Assistant: {text}")
     try:
-        communicate = edge_tts.Communicate(text)
-        await communicate.save("output.mp3")
+        # Try to detect language and use appropriate voice
+        import re
         
-        import subprocess
-        import os
-        subprocess.run(["start", "/min", "output.mp3"], shell=True, check=False)
+        # Count Hindi/Devanagari characters
+        hindi_chars = len(re.findall(r'[\u0900-\u097F]', text))
+        total_chars = len(re.sub(r'[^\w\s]', '', text))
         
-        import time
-        time.sleep(2)
+        # Use Hindi voice if >30% Hindi characters, else use English
+        if total_chars > 0 and hindi_chars / total_chars > 0.3:
+            voice = "hi-IN-SwaraNeural"  # Hindi voice
+        else:
+            voice = "en-US-AriaNeural"   # English voice
         
-        if os.path.exists("output.mp3"):
-            os.remove("output.mp3")
+        communicate = edge_tts.Communicate(text, voice=voice)
+        
+        audio_stream = io.BytesIO()
+        async for chunk in communicate.stream():
+            if chunk["type"] == "audio":
+                audio_stream.write(chunk["data"])
+        
+        audio_stream.seek(0)
+        
+        pygame.mixer.music.load(audio_stream)
+        pygame.mixer.music.play()
+        
+        while pygame.mixer.music.get_busy():
+            await asyncio.sleep(0.1)
     except Exception as e:
         print(f"TTS error: {e}")
 

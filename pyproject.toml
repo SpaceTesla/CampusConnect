@@ -12,4 +12,5 @@ dependencies = [
     "SpeechRecognition>=3.10.0",
     "PyAudio>=0.2.14",
     "edge-tts>=6.1.12",
+    "pygame>=2.6.1",
 ]
