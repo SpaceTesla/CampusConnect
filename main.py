@@ -11,8 +11,15 @@ load_dotenv()
 agent = Agent(
     'google-gla:gemini-2.5-flash-lite',
     system_prompt="""You are a helpful assistant. Detect the user's language from their message and reply in that same language.
-    IMPORTANT: If the user speaks Hindi, reply ONLY in Devanagari script (नागरी लिपि में). Never use romanized Hindi (like 'namaste' or 'kaise ho').
-    Use proper Devanagari characters for Hindi responses. For all other languages, reply in their native script."""
+    IMPORTANT: Always reply in the native script of that language:
+    - Hindi: Devanagari script (नागरी) - Never use romanized Hindi
+    - Tamil: Tamil script (தமிழ்)
+    - Telugu: Telugu script (తెలుగు)
+    - Kannada: Kannada script (ಕನ್ನಡ)
+    - Malayalam: Malayalam script (മലയാളം)
+    - Gujarati: Gujarati script (ગુજરાતી)
+    - Bengali: Bengali script (বাংলা)
+    Use proper native characters for all Indian languages. Never use romanization."""
 )
 
 recognizer = sr.Recognizer()
@@ -24,32 +31,61 @@ def listen() -> str:
         recognizer.adjust_for_ambient_noise(source)
         audio = recognizer.listen(source)
     
-    try:
-        text = recognizer.recognize_google(audio)
-        print(f"You said: {text}")
-        return text
-    except sr.UnknownValueError:
-        print("Could not understand audio")
-        return ""
-    except sr.RequestError as e:
-        print(f"Error from speech recognition service: {e}")
-        return ""
+    # Try multiple Indian languages - process the same audio for all languages
+    languages = ["hi-IN", "kn-IN", "ta-IN", "te-IN", "ml-IN", "gu-IN", "bn-IN", "en-IN"]
+    
+    for lang in languages:
+        try:
+            text = recognizer.recognize_google(audio, language=lang)
+            if text and len(text.strip()) > 0:  # Only return if we got actual text
+                print(f"You said: {text} (detected as {lang})")
+                return text
+        except sr.UnknownValueError:
+            continue
+        except sr.RequestError as e:
+            print(f"Error from speech recognition service: {e}")
+            return ""
+    
+    print("Could not understand audio")
+    return ""
 
 async def speak(text: str) -> None:
     print(f"Assistant: {text}")
     try:
-        # Try to detect language and use appropriate voice
+        # Detect language and use appropriate Indian voice
         import re
         
-        # Count Hindi/Devanagari characters
-        hindi_chars = len(re.findall(r'[\u0900-\u097F]', text))
+        # Unicode ranges for Indian scripts
+        hindi_chars = len(re.findall(r'[\u0900-\u097F]', text))  # Devanagari
+        tamil_chars = len(re.findall(r'[\u0B80-\u0BFF]', text))  # Tamil
+        telugu_chars = len(re.findall(r'[\u0C00-\u0C7F]', text))  # Telugu
+        kannada_chars = len(re.findall(r'[\u0C80-\u0CFF]', text))  # Kannada
+        malayalam_chars = len(re.findall(r'[\u0D00-\u0D7F]', text))  # Malayalam
+        gujarati_chars = len(re.findall(r'[\u0A80-\u0AFF]', text))  # Gujarati
+        bengali_chars = len(re.findall(r'[\u0980-\u09FF]', text))  # Bengali
+        
         total_chars = len(re.sub(r'[^\w\s]', '', text))
         
-        # Use Hindi voice if >30% Hindi characters, else use English
-        if total_chars > 0 and hindi_chars / total_chars > 0.3:
-            voice = "hi-IN-SwaraNeural"  # Hindi voice
+        # Select voice based on language detection
+        if total_chars > 0:
+            if hindi_chars / total_chars > 0.3:
+                voice = "hi-IN-SwaraNeural"
+            elif tamil_chars / total_chars > 0.3:
+                voice = "ta-IN-PallaviNeural"
+            elif telugu_chars / total_chars > 0.3:
+                voice = "te-IN-MohanNeural"
+            elif kannada_chars / total_chars > 0.3:
+                voice = "kn-IN-SapnaNeural"
+            elif malayalam_chars / total_chars > 0.3:
+                voice = "ml-IN-MidhunNeural"
+            elif gujarati_chars / total_chars > 0.3:
+                voice = "gu-IN-DhwaniNeural"
+            elif bengali_chars / total_chars > 0.3:
+                voice = "bn-IN-BashkarNeural"
+            else:
+                voice = "en-IN-NeerjaNeural"  # Indian English accent
         else:
-            voice = "en-US-AriaNeural"   # English voice
+            voice = "en-IN-NeerjaNeural"  # Default to Indian English
         
         communicate = edge_tts.Communicate(text, voice=voice)
         
